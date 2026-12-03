@@ -16,7 +16,7 @@ def image_to_fen(image_path: str) -> chess.Board:
     """
     fen = predict_fen(image_path)  # one line, bundled weights
     board = chess.Board(fen)  # raises on malformed FEN
-    assert board.is_valid(), f"Illegal position: {fen}"
+    # assert board.is_valid(), f"Illegal position: {fen}"
     return board
 
 
@@ -28,5 +28,23 @@ if __name__ == "__main__":
         raise SystemExit(1)
 
     board = image_to_fen(sys.argv[1])
+
+    while True:
+        print(board)
+
+        move = input("\nCorrection (e.g. 'e4 P', 'a3 .') or 'done': ")
+
+        if move.lower() == "done":
+            break
+
+        square, piece = move.split()
+
+        board.remove_piece_at(chess.parse_square(square))
+
+        if piece != ".":
+            board.set_piece_at(
+                chess.parse_square(square), chess.Piece.from_symbol(piece)
+            )
+
+    print("\nFinal FEN:")
     print(board.fen())
-    print(board)  # ASCII diagram, sanity-check it visually
