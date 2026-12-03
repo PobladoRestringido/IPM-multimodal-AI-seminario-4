@@ -51,3 +51,18 @@ def parse_voice_command(text):
     if square and piece:
         return square, piece
     return None
+
+
+def transcribe_audio_file(audio_path: str) -> str:
+    """
+    Convert an audio file into text.
+    Supports wav, mp3, m4a, flac, etc.
+    """
+
+    segments, info = model.transcribe(audio_path, language="en", beam_size=1)
+
+    text = " ".join(segment.text.strip() for segment in segments)
+
+    print("You said:", text)
+
+    return text
