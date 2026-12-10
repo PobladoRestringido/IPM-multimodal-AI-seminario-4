@@ -1,0 +1,1 @@
+from .stockfish_analyzer import StockfishAnalyzer
