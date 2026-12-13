@@ -1,30 +1,11 @@
-import ollama
+from transformers import pipeline
 
 
 class TrashTalker:
-    def __init__(self, model="phi3:mini"):
-        self.model = model
+    def __init__(self, model="HuggingFaceTB/SmolLM2-360M-Instruct"):
+        self.pipe = pipeline("text-generation", model=model, trust_remote_code=True)
 
-    def generate(
-        self,
-        evaluation,
-        best_move,
-        side_to_move="White",
-    ):
-        """
-        Generate a chess-themed trash talk sentence.
-        Parameters
-        ----------
-        evaluation : float | str
-            Engine evaluation. For example:
-            +2.3
-            -1.5
-            "Mate in 4"
-        best_move : str
-            Best move suggested by Stockfish.
-        side_to_move : str
-            "White" or "Black"
-        """
+    def generate(self, evaluation, best_move, side_to_move="White"):
         prompt = f"""
 You are a funny chess trash talker.
 Position evaluation: {evaluation}
@@ -37,12 +18,13 @@ Rules:
 - Chess related.
 - Playful, not offensive.
 - Mention the move if natural.
-- No emojis.
-- Trash talk should be related to evaluation and last move.
-"""
-        response = ollama.chat(
-            model=self.model, messages=[{"role": "user", "content": prompt}]
-        )
-        print(response)
 
-        return response["message"]["content"].strip()
+Trashtalk:
+"""
+        result = self.pipe(
+            prompt,
+            max_new_tokens=30,
+            do_sample=True,
+            temperature=0.9,
+        )
+        return result[0]["generated_text"]
