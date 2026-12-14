@@ -1,0 +1,39 @@
+# Route config — editable without touching code (FR-4).
+intents:
+  - name: analyze_position
+    description: Extract FEN from position and analyze with Stockfish
+    prototypes:
+      - "analiza la posición"
+      - "evalúa la posición"
+      - "qué dice stockfish"
+      - "extrae el fen"
+      - "analyze the position"
+      - "evaluate the position"
+      - "what does stockfish say"
+      - "extract the fen"
+
+  - name: trash_talk
+    description: Generate relevant trash talk
+    prototypes:
+      - "dile algo a mi rival"
+      - "genera trash talk"
+      - "insulta a mi oponente"
+      - "molesta a mi rival"
+      - "generate trash talk"
+      - "trash talk"
+      - "say something to my opponent"
+      - "insult my opponent"
+
+  - name: draw_threats
+    description: Draw threat arrows on the board
+    prototypes:
+      - "dibuja las amenazas"
+      - "marca las amenazas"
+      - "dibuja flechas"
+      - "señala las amenazas"
+      - "draw threat arrows"
+      - "draw the threats"
+      - "mark the threats"
+      - "show the threats"
+
+threshold: 0.55
