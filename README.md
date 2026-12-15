@@ -1,5 +1,14 @@
 # IPM-multimodal-AI-seminario-4
 
+Multimodal chess assistant: it takes a spoken/typed utterance and a photo of
+the board, routes the utterance to an intent, and performs the matching action
+— Stockfish analysis, trash talk, or drawing threat arrows.
+
+```
+photo ─► vision ─► board
+audio ─► ASR ─► intent_classifier ─► pipeline ─► FEN+Stockfish / trash talk / arrows
+```
+
 ## Installation
 
 ### 1. Clone the repository
@@ -32,41 +41,104 @@ stockfish
 
 You should see the Stockfish engine start in the terminal.
 
-## game/stockfish_analyzer.py
+### 4. Install Lc0 (optional)
 
-This module provides a simple wrapper around the Stockfish chess engine. It is responsible for analyzing chess positions represented as FEN strings and returning:
+Lc0 is used by `Lc0ThreatAnalyzer` for threat-arrow analysis. Ubuntu's default
+repositories do not ship it, so download a precompiled Linux binary from the
+Lc0 project and make it reachable on `PATH`, or pass its location explicitly
+when constructing `Lc0ThreatAnalyzer(lc0_path=..., weights_path=...)`.
 
-- The position evaluation
+If `lc0` is missing, the pipeline falls back to a stub (see `pipeline/` below)
+so the other two intents keep working — no code change needed.
 
-- The best move suggested by Stockfish
+### 5. (First run) Hugging Face models
 
-- The best move in Standard Algebraic Notation (SAN)
+Two models download on first use:
 
-- The principal variation (engine's recommended continuation)
+- `intfloat/multilingual-e5-small` — the intent embedding model
+- `HuggingFaceTB/SmolLM2-360M-Instruct` — the trash-talk generator
 
-The module uses the python-chess library to communicate with the Stockfish engine and
-encapsulates all engine-related logic in the ``StockfishAnalyzer`` class, making it easy to
-integrate with the rest of the application.
+Both land in the standard Hugging Face cache; subsequent runs are offline.
 
-## vision/image_to_fen.py
+## Project structure
 
-This module converts a chessboard image into a validated `python-chess` `Board` object. It wraps `chessimg2pos.predict_fen` to locate the board, straighten perspective, normalize orientation, and parse the resulting FEN string into a `chess.Board` instance.
+```
+intent_classifier/    embedding-based router + dispatcher
+pipeline/             handlers wired to vision / engines / talker
+vision/               image → chess board
+game/                 Stockfish, Lc0, trash talker, arrow drawing
+main.py               end-to-end driver (smoke test)
+```
 
-## game/lc0_threat_analyzer.py
+## intent_classifier/
 
-This module wraps the Leela Chess Zero (`lc0`) engine via UCI using `python-chess` to analyze opponent threats if the side to move were to pass its turn. Encapsulated in the `Lc0ThreatAnalyzer` class, it returns ranked candidate threat moves with:
+Embedding-based router that maps a transcript to one of three intents —
+`analyze_position`, `trash_talk`, `draw_threats` — or `unknown`. A single
+`intfloat/multilingual-e5-small` encoder compares the query against a set of
+prototype utterances per intent (configured in `config.yaml`); below the
+configured threshold the router abstains. Ships with its own README,
+`config.yaml`, validation harness, and held-out test set.
 
-- Origin and destination squares (`from`, `to`)
+Public API: `classify(text) -> (intent, confidence)`, plus `Router` and
+`Dispatcher` classes. `Dispatcher` is a pure `intent -> handler` mapping —
+`pipeline/` is where the handlers get registered.
 
-- Move notation in UCI and Standard Algebraic Notation (`uci`, `san`)
+## pipeline/
 
-- Threat ranking (`rank`) and relative evaluation (`score_cp` or `mate_in`)
+Wires `intent_classifier.Dispatcher` to the real handlers (one per intent) and
+owns the small amount of shared state those handlers need — the current image
+path and the camera-orientation flag.
 
-## vision/draw_arrows.py
+Public API:
 
-This module maps algebraic chess squares (`a1`–`h8`) to pixel coordinates on a board image and renders threat arrows using OpenCV (`cv2.arrowedLine`). It provides `square_to_center_px` for square-to-pixel coordinate conversion and `draw_threat_arrows` to draw ranked arrows onto a board image.
+```python
+from pipeline import router, dispatcher, set_image, close, HandlerResult
+
+set_image("test_board.png")            # hand off the current photo
+result = dispatcher.dispatch("analiza la posición")
+if result["handled"]:
+    hr: HandlerResult = result["result"]
+    # hr.payload — JSON-safe dict
+    # hr.image   — annotated numpy array (only for draw_threats)
+close()                                 # release engine subprocesses
+```
+
+Every handler has the same signature `(transcript: str) -> HandlerResult`.
+`HandlerResult` bundles `intent`, a JSON-safe `payload`, and an optional
+`image` numpy array. The transcript is the routing trigger, not an input to
+the work — the handlers read the current board / image from `pipeline.state`.
+
+## vision/
+
+Converts a chessboard photograph into a validated `python-chess` `Board`.
+
+- **`image_to_fen(image_path) -> chess.Board`** — wraps
+  `chessimg2pos.predict_fen` to locate the board, straighten perspective,
+  normalise orientation, and parse the FEN into a `chess.Board`. Note: it
+  returns a `Board`, not a raw FEN string.
+
+## game/
+
+Chess engines, trash talker, and arrow drawing.
+
+- **`StockfishAnalyzer`** — wrapper around Stockfish. `analyze_position(fen,
+depth=18)` returns evaluation, best move (as `chess.Move`), SAN, and the
+  principal variation.
+- **`Lc0ThreatAnalyzer`** — wrapper around Leela Chess Zero via UCI.
+  `analyze_threats(board)` analyses the position with the side to move flipped
+  and returns ranked candidate threat moves (`from`, `to`, `uci`, `san`,
+  `rank`, `score_cp` / `mate_in`).
+- **`TrashTalker`** — text-generation pipeline
+  (`SmolLM2-360M-Instruct`) that produces a one-line insult given a Stockfish
+  evaluation, best move, and side to move.
+- **`draw_threat_arrows(image_bgr, threats, flipped=False)`** — renders ranked
+  threat arrows on a board image with OpenCV. `square_to_center_px` converts
+  algebraic squares (`a1`–`h8`) to pixel coordinates.
 
 ## main.py
 
-This script ties together `image_to_fen`, `StockfishAnalyzer`, `Lc0ThreatAnalyzer`, and `draw_threat_arrows` to run an end-to-end test from an image in `test_images/` (or a fallback FEN string), print position evaluations and opponent threats, and save an output image with drawn threat arrows.
-
+End-to-end smoke test. Imports the ready-made `router` and `dispatcher` from
+`pipeline`, sets the test image, runs a list of utterances through the router,
+and prints each `HandlerResult`. For `draw_threats` the annotated image is
+written to `threats_output.png`. `main.py` is a thin driver — it does not
+construct a `Router`, `Dispatcher`, or any engine itself.
