@@ -25,8 +25,8 @@ A single sentence-embedding router, no LLM fallback, no slot extraction:
    per intent (precomputed once at startup).
 4. **Pick** the intent whose closest prototype has the highest similarity.
 5. **Abstain** (`unknown`) if the top score is below the configured threshold.
-   Intents are just labels. Adding, removing, or rewording one is a config edit —
-   no code changes.
+   Intents are just labels. Adding, removing, or rewording one is an edit to
+   the `CONFIG` dict in `router.py` — no other code changes.
 
 ## Package layout
 
@@ -34,8 +34,7 @@ A single sentence-embedding router, no LLM fallback, no slot extraction:
 intent_classifier/
 ├── README.md          ← this file
 ├── __init__.py        ← public API: classify(), Router, Dispatcher
-├── config.yaml        ← intents, prototype utterances, threshold
-├── router.py          ← normalize() + Router (embed, precompute, classify)
+├── router.py          ← normalize() + Router (embed, precompute, classify) + CONFIG
 ├── dispatcher.py      ← Dispatcher: classify → call the registered handler
 ├── test_set.json      ← held-out validation set (ES/EN, noisy + negatives)
 └── validate.py        ← validation harness (accuracy, recall, latency, tuning)
@@ -68,40 +67,51 @@ result = dispatcher.dispatch("dibuja las amenazas")
 If the intent is `unknown` or has no registered handler, `handled` is `False`
 and `result` is `None`. The dispatcher never raises on missing handlers.
 
-## Configuration — `config.yaml`
+## Configuration — `CONFIG` in `router.py`
 
-Everything the router needs to know lives in one YAML file:
+Everything the router needs to know lives in a module-level dict at the top
+of `router.py`:
 
-```yaml
-intents:
-  - name: analyze_position
-    description: Extract FEN from position and analyze with Stockfish
-    prototypes:
-      - "analiza la posición"
-      - "analyze the position"
-      # … 8–15 utterances, Spanish + English
-  - name: trash_talk
-    description: Generate relevant trash talk
-    prototypes: […]
-  - name: draw_threats
-    description: Draw threat arrows on the board
-    prototypes: […]
-threshold: 0.55
+```python
+CONFIG = {
+    "intents": [
+        {
+            "name": "analyze_position",
+            "description": "Extract FEN from position and analyze with Stockfish",
+            "prototypes": [
+                "analiza la posición",
+                "analyze the position",
+                # … 8–15 utterances, Spanish + English
+            ],
+        },
+        {
+            "name": "trash_talk",
+            "description": "Generate relevant trash talk",
+            "prototypes": [...],
+        },
+        {
+            "name": "draw_threats",
+            "description": "Draw threat arrows on the board",
+            "prototypes": [...],
+        },
+    ],
+    "threshold": 0.55,
+}
 ```
 
 ### Adding a new intent
 
-1. Append an entry under `intents:` with `name`, `description`, and 8–15
+1. Append an entry to `CONFIG["intents"]` with `name`, `description`, and 8–15
    prototype utterances (mix Spanish + English, keep them short and in ASR
    style — lowercase, no punctuation — so they match what the ASR produces).
 2. Restart the process so the router reloads the config.
 3. Register a handler for the new intent in your `Dispatcher`.
-   That's it — no code changes in the router.
+   That's it — no other code changes in the router.
 
 ### Prototype writing tips
 
 - **ASR style.** The router will see lowercase, unpunctuated text; write
-  prototypes the same way even if you type them with accents in the YAML.
+  prototypes the same way even if you type them with accents in `CONFIG`.
   (`normalize()` strips accents/punctuation from both sides, so this is safe.)
 - **Both languages.** Spanish + English prototypes are what make NFR-3 work.
 - **Distinct verbs.** `analyze_position` and `draw_threats` are the closest
@@ -133,7 +143,7 @@ at classify time:
 
 ```python
 # intent_classifier/__init__.py
-classify(text: str, config_path=None) -> tuple[str, float]
+classify(text: str) -> tuple[str, float]
 ```
 
 - `text` — raw transcript (any case, any punctuation, may be empty).
@@ -147,7 +157,7 @@ classify(text: str, config_path=None) -> tuple[str, float]
 
 ```python
 from intent_classifier.router import Router, normalize
-router = Router(config_path="custom.yaml")   # custom config path
+router = Router()
 intent, conf = router.classify("draw the threats")
 router.classify_batch(["hola", "analiza"])   # convenience wrapper
 ```
@@ -167,7 +177,7 @@ metrics from `feature_specs_intent_classifier/validation.md`.
 ### Run it
 
 ```bash
-# Baseline — uses the threshold from config.yaml
+# Baseline — uses the hard-coded threshold from router.CONFIG
 python -m intent_classifier.validate
 # Pick threshold via leave-one-out CV on the prototypes (does NOT touch the test set)
 python -m intent_classifier.validate --tune-on-prototypes
@@ -175,8 +185,6 @@ python -m intent_classifier.validate --tune-on-prototypes
 python -m intent_classifier.validate --threshold 0.6
 # Different test set
 python -m intent_classifier.validate --test-set path/to/test.json
-# Different config
-python -m intent_classifier.validate --config path/to/config.yaml
 ```
 
 ### What it reports
@@ -228,8 +236,8 @@ The tuned value is printed at the top of the run:
 [config] threshold = 0.600
 ```
 
-If you prefer to bake the tuned value into `config.yaml`, edit `threshold:`
-and drop the flag next time.
+If you prefer to bake the tuned value in permanently, edit
+`CONFIG["threshold"]` in `router.py` and drop the flag next time.
 
 ## Requirements
 
@@ -237,7 +245,6 @@ Added to project `requirements.txt`:
 
 ```
 sentence-transformers>=2.7
-pyyaml>=6.0
 ```
 
 Install with `pip install -r requirements.txt`.
@@ -260,6 +267,9 @@ Hugging Face cache. Subsequent runs are fully offline (NFR-1).
   out-of-scope, `unknown` is the correct answer — the dispatcher ignores it.
 - **Deterministic.** No randomness anywhere; `encode()` on identical inputs
   returns identical tensors, so repeated classifications are stable (NFR-4).
+- **Config is code.** Intents, prototypes, and threshold live in `CONFIG` at
+  the top of `router.py` — no YAML loader, no `config_path` argument, no
+  `pyyaml` dependency. Editing intents is a one-file edit.
 
 ## Spec references
 
