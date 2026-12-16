@@ -7,25 +7,14 @@ class StockfishAnalyzer:
         self.engine = chess.engine.SimpleEngine.popen_uci(engine_path)
 
     def analyze_position(self, fen, depth=18):
-        """
-        Analyze a position and return:
-        - evaluation
-        - best move
-        - principal variation
-        """
         board = chess.Board(fen)
-
         info = self.engine.analyse(board, chess.engine.Limit(depth=depth))
-
         score = info["score"].relative
-
         if score.is_mate():
             evaluation = f"Mate in {score.mate()}"
         else:
-            evaluation = score.score() / 100.0
-
+            evaluation = round(score.score() / 100.0, 2)
         best_move = info["pv"][0]
-
         return {
             "evaluation": evaluation,
             "best_move": best_move,
