@@ -103,7 +103,6 @@ def tune_threshold_prototypes(router: Router) -> float:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--test-set", default=str(DEFAULT_TEST_SET))
-    parser.add_argument("--config", default=None)
     parser.add_argument(
         "--threshold", type=float, default=None, help="Override the config threshold"
     )
@@ -114,7 +113,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    router = Router(config_path=args.config)
+    router = Router()  # no config_path
 
     if args.tune_on_prototypes:
         t = tune_threshold_prototypes(router)

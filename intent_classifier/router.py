@@ -8,20 +8,66 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from pathlib import Path
 
 import numpy as np
-import yaml
 from sentence_transformers import SentenceTransformer
 
 MODEL_NAME = "intfloat/multilingual-e5-small"
-DEFAULT_CONFIG = Path(__file__).parent / "config.yaml"
 
 # E5 models are trained with this prefix; used symmetrically since both
 # prototypes and queries are short utterances.
 _PREFIX = "query: "
 
 _PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
+
+# Hard-coded route config. Edit here to add/modify/remove intents.
+CONFIG = {
+    "intents": [
+        {
+            "name": "analyze_position",
+            "description": "Extract FEN from position and analyze with Stockfish",
+            "prototypes": [
+                "analiza la posición",
+                "evalúa la posición",
+                "qué dice stockfish",
+                "extrae el fen",
+                "analyze the position",
+                "evaluate the position",
+                "what does stockfish say",
+                "extract the fen",
+            ],
+        },
+        {
+            "name": "trash_talk",
+            "description": "Generate relevant trash talk",
+            "prototypes": [
+                "dile algo a mi rival",
+                "genera trash talk",
+                "insulta a mi oponente",
+                "molesta a mi rival",
+                "generate trash talk",
+                "trash talk",
+                "say something to my opponent",
+                "insult my opponent",
+            ],
+        },
+        {
+            "name": "draw_threats",
+            "description": "Draw threat arrows on the board",
+            "prototypes": [
+                "dibuja las amenazas",
+                "marca las amenazas",
+                "dibuja flechas",
+                "señala las amenazas",
+                "draw threat arrows",
+                "draw the threats",
+                "mark the threats",
+                "show the threats",
+            ],
+        },
+    ],
+    "threshold": 0.55,
+}
 
 
 def normalize(text: str) -> str:
@@ -37,15 +83,10 @@ def normalize(text: str) -> str:
 
 
 class Router:
-    """Loads config + embedding model, precomputes prototypes, classifies."""
+    """Loads hard-coded config + embedding model, precomputes prototypes, classifies."""
 
-    def __init__(
-        self, config_path: str | Path | None = None, model_name: str = MODEL_NAME
-    ):
-        self.config_path = Path(config_path) if config_path else DEFAULT_CONFIG
-        with open(self.config_path, "r", encoding="utf-8") as f:
-            self.config = yaml.safe_load(f)
-
+    def __init__(self, model_name: str = MODEL_NAME):
+        self.config = CONFIG
         self.threshold = float(self.config["threshold"])
         self.intent_names = [i["name"] for i in self.config["intents"]]
         self._model = SentenceTransformer(model_name)
